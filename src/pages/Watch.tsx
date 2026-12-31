@@ -1,8 +1,10 @@
+
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Header } from '../components/Header';
 import { VideoPlayer } from '../components/VideoPlayer';
+import { BreakTimer } from '../components/BreakTimer';
 import { extractVideoId } from '../utils/youtubeParser';
 import { ErrorMessage } from '../components/ErrorMessage';
 
@@ -55,6 +57,8 @@ export function Watch() {
             Video ID: {videoId}
           </p>
         )}
+
+        <BreakTimer />
       </main>
     </div>
   );
