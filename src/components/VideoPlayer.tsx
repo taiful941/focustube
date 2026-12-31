@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useYouTubePlayer } from '../hooks/useYouTubePlayer';
 import { PlayerControls } from './PlayerControls';
 import { LoadingSpinner } from './LoadingSpinner';
 import { ErrorMessage } from './ErrorMessage';
 import { saveRecentVideo } from '../utils/storage';
 import { getThumbnailUrl } from '../utils/youtubeParser';
-import { usePlayerKeyboard } from '../hooks/usePlayerKeyboard';
 
 interface VideoPlayerProps {
   videoId: string;
@@ -15,12 +15,13 @@ interface VideoPlayerProps {
 export function VideoPlayer({ videoId, onTitleChange }: VideoPlayerProps) {
   const [title, setTitle] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFallbackFullscreen, setIsFallbackFullscreen] = useState(false);
+  const playerShellRef = useRef<HTMLDivElement>(null);
 
   const handleTitle = useCallback(
     (t: string) => {
       setTitle(t);
       onTitleChange?.(t);
-      // Persist to history once we have a title
       saveRecentVideo({
         videoId,
         title: t || videoId,
@@ -30,7 +31,7 @@ export function VideoPlayer({ videoId, onTitleChange }: VideoPlayerProps) {
     [videoId, onTitleChange]
   );
 
-   const {
+  const {
     containerRef,
     isReady,
     isLoading,
@@ -51,15 +52,8 @@ export function VideoPlayer({ videoId, onTitleChange }: VideoPlayerProps) {
     setVolumeLevel,
     toggleMute,
     setRate,
-    requestFullscreen,
   } = useYouTubePlayer({ videoId, onTitle: handleTitle });
 
-  usePlayerKeyboard({
-    onTogglePlay: togglePlay,
-    onSkip: skip,
-    onToggleMute: toggleMute,
-    onFullscreen: requestFullscreen,
-  });
   useEffect(() => {
     saveRecentVideo({
       videoId,
@@ -70,16 +64,73 @@ export function VideoPlayer({ videoId, onTitleChange }: VideoPlayerProps) {
 
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      const active = document.fullscreenElement === playerShellRef.current;
+      setIsFullscreen(active || isFallbackFullscreen);
+      if (!document.fullscreenElement) setIsFallbackFullscreen(false);
     };
+
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
+  }, [isFallbackFullscreen]);
+
+  const handleFullscreen = useCallback(async () => {
+    const shell = playerShellRef.current;
+    if (!shell) return;
+
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen?.();
+      } catch {
+        setIsFallbackFullscreen(false);
+        setIsFullscreen(false);
+      }
+      return;
+    }
+
+    if (isFallbackFullscreen) {
+      setIsFallbackFullscreen(false);
+      setIsFullscreen(false);
+      return;
+    }
+
+    if (shell.requestFullscreen) {
+      try {
+        await shell.requestFullscreen();
+        setIsFullscreen(true);
+        return;
+      } catch {
+        // Use CSS fullscreen if native fullscreen is unavailable.
+      }
+    }
+
+    setIsFallbackFullscreen(true);
+    setIsFullscreen(true);
+  }, [isFallbackFullscreen]);
 
   return (
-    <div className="w-full overflow-hidden rounded-[var(--radius-app)] border border-[var(--color-border)] bg-black">
-      {/* 16:9 player area */}
-      <div className="relative aspect-video w-full bg-black">
+    <div
+      ref={playerShellRef}
+      className={
+        isFallbackFullscreen
+          ? 'fixed inset-0 z-[9999] flex h-[100dvh] w-screen flex-col overflow-hidden bg-black'
+          : 'flex w-full flex-col overflow-hidden rounded-[var(--radius-app)] border border-[var(--color-border)] bg-black'
+      }
+      style={
+        isFallbackFullscreen
+          ? {
+              paddingTop: 'env(safe-area-inset-top)',
+              paddingBottom: 'env(safe-area-inset-bottom)',
+            }
+          : undefined
+      }
+    >
+      <div
+        className={
+          isFallbackFullscreen
+            ? 'relative min-h-0 flex-1 w-full bg-black'
+            : 'relative aspect-video w-full bg-black'
+        }
+      >
         <div ref={containerRef} className="absolute inset-0 h-full w-full" />
 
         {(isLoading || !isReady) && !error && (
@@ -116,7 +167,7 @@ export function VideoPlayer({ videoId, onTitleChange }: VideoPlayerProps) {
           onVolumeChange={setVolumeLevel}
           onToggleMute={toggleMute}
           onRateChange={setRate}
-          onFullscreen={requestFullscreen}
+          onFullscreen={handleFullscreen}
         />
       )}
     </div>
